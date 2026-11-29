@@ -15,6 +15,6 @@ public class TestController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IEnumerable<TestData>> Get(CancellationToken cancellationToken) 
+    public async Task<IEnumerable<TestData>> Get(CancellationToken cancellationToken)
         => await _itemsQueryService.GetItemsAsync(cancellationToken);
 }
