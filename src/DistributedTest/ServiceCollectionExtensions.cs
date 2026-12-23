@@ -2,8 +2,7 @@
 
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Services;
-using ServiceStack.Redis;
-using ServiceStack.Text;
+using StackExchange.Redis;
 using System.Text.Json;
 using ZiggyCreatures.Caching.Fusion;
 using ZiggyCreatures.Caching.Fusion.Backplane.StackExchangeRedis;
@@ -18,8 +17,7 @@ public static class ServiceCollectionExtensions
             services
                  .AddHostedService<CacheModifierBackgroundService>()
 
-                 .AddScoped<ItemsQueryService>()
-                 .AddScoped<IDistributedLock, PostgresDistributedLock>();
+                 .AddScoped<ItemsQueryService>();
 
             services.AddNpgsqlDataSource("", (sp, dataSourceBuilder) =>
             {
@@ -29,6 +27,11 @@ public static class ServiceCollectionExtensions
                 dataSourceBuilder.ConnectionStringBuilder.ConnectionString = connectionString;
             });
 
+            var redisConnectionString = configuration.GetConnectionString("Redis") ?? throw new InvalidOperationException("Redis connection string is missing.");
+
+            // One connection shared by the cache, its backplane and the Redis lock.
+            services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisConnectionString));
+
             var jsonOptions = new JsonSerializerOptions
             {
                 IncludeFields = true
@@ -37,37 +40,28 @@ public static class ServiceCollectionExtensions
             services
                 .AddFusionCache()
                 .WithSerializer(new FusionCacheSystemTextJsonSerializer(jsonOptions))
-                .WithDistributedCache(new RedisCache(new RedisCacheOptions
+                .WithDistributedCache(sp => new RedisCache(new RedisCacheOptions
                 {
-                    Configuration = configuration.GetConnectionString("Redis") ?? throw new InvalidOperationException("Redis connection string is missing.")
+                    ConnectionMultiplexerFactory = () => Task.FromResult(sp.GetRequiredService<IConnectionMultiplexer>())
                 }))
-                .WithBackplane(new RedisBackplane(new RedisBackplaneOptions
+                .WithBackplane(sp => new RedisBackplane(new RedisBackplaneOptions
                 {
-                    Configuration = configuration.GetConnectionString("Redis") ?? throw new InvalidOperationException("Redis connection string is missing.")
+                    ConnectionMultiplexerFactory = () => Task.FromResult(sp.GetRequiredService<IConnectionMultiplexer>())
                 }))
                 .AsHybridCache();
 
-
-            //var redisClient = new RedisClient(configuration.GetConnectionString("Redis"));
-
-            ////Initialize and set counter to '1'
-            //redisClient.Increment("atomic-counter", 1);
-
-            ////Acquire lock and never release it
-            //redisClient.AcquireLock("testlock");
-
-            //var waitFor = TimeSpan.FromSeconds(2);
-            //var now = DateTime.Now;
-
-            //using (var newClient = new RedisClient(configuration.GetConnectionString("Redis")))
-            //{
-            //    //Attempt to acquire a lock with a 2 second timeout
-            //    using (newClient.AcquireLock("testlock", waitFor))
-            //    {
-            //        //If lock was acquired this would be incremented to '2'
-            //        redisClient.Increment("atomic-counter", 1);
-            //    }
-            //}
+            var lockProvider = configuration["DistributedLock:Provider"];
+            switch (lockProvider)
+            {
+                case "Postgres":
+                    services.AddScoped<IDistributedLock, PostgresDistributedLock>();
+                    break;
+                case "Redis":
+                    services.AddScoped<IDistributedLock, RedisDistributedLock>();
+                    break;
+                default:
+                    throw new InvalidOperationException($"DistributedLock:Provider must be \"Postgres\" or \"Redis\", but was \"{lockProvider}\".");
+            }
 
             return services;
         }
