@@ -22,7 +22,9 @@ public sealed class PostgresDistributedLock : IDistributedLock
         command.CommandText = """SELECT pg_try_advisory_xact_lock(hashtext(@namespace)::bigint);""";
         command.Parameters.AddWithValue("namespace", lockNamespace);
 
-        var acquired = (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+        var commandResult = await command.ExecuteScalarAsync(cancellationToken);
+
+        var acquired = (bool)commandResult!;
         if (!acquired)
         {
             await transaction.RollbackAsync(cancellationToken);

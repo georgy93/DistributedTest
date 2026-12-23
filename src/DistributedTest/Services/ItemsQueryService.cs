@@ -12,6 +12,7 @@ public sealed class ItemsQueryService
            FROM "TestData"
            ORDER BY "Id" DESC;
         """;
+
     private static readonly HybridCacheEntryOptions _options = new()
     {
         Expiration = TimeSpan.FromMinutes(5),
@@ -29,9 +30,11 @@ public sealed class ItemsQueryService
 
     public async Task<IEnumerable<TestData>> GetItemsAsync(CancellationToken cancellationToken) => await _hybridCache.GetOrCreateAsync("test", async ct =>
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(ct);        
+        await using var connection = await _dataSource.OpenConnectionAsync(ct);
 
-        return await connection.QueryAsync<TestData>(new CommandDefinition(_SQL, cancellationToken: ct));
+        var command = new CommandDefinition(_SQL, cancellationToken: ct);
+
+        return await connection.QueryAsync<TestData>(command);
     },
     _options,
     tags: ["items"],
